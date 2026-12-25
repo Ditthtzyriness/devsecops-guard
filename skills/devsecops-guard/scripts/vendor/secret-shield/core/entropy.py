@@ -21,7 +21,7 @@ PLACEHOLDER_HINTS = (
 )
 
 HEX_ONLY_RE = re.compile(r"^[0-9a-fA-F]{32,128}$")
-PURE_SEQUENTIAL_RE = re.compile(r"^(?:0123456789|1234567890|abcdef)+", re.IGNORECASE)
+PURE_SEQUENTIAL_RE = re.compile(r"^(?:0123456789|1234567890|abcdef)+$", re.IGNORECASE)
 
 
 def shannon_entropy(data: str) -> float:

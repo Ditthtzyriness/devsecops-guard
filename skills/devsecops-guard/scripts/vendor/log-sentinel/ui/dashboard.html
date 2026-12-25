@@ -1,0 +1,267 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>log-sentinel dashboard</title>
+<style>
+:root{--bg:#0d1117;--panel:#161b22;--panel2:#1c2330;--line:#30363d;--text:#e6edf3;--mute:#8b949e;--accent:#58a6ff}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:14px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+header{display:flex;flex-wrap:wrap;align-items:center;gap:16px;padding:20px 24px;border-bottom:1px solid var(--line)}
+h1{margin:0;font-size:20px;letter-spacing:1px}
+h2{margin:0 0 12px;font-size:12px;text-transform:uppercase;letter-spacing:1px;color:var(--mute)}
+h3{margin:0 0 4px;font-size:14px}
+.sub{color:var(--mute);font-size:12px}
+main{padding:20px 24px;display:grid;gap:16px;max-width:1200px;margin:0 auto}
+.grid{display:grid;gap:16px;grid-template-columns:repeat(auto-fit,minmax(280px,1fr))}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:16px;overflow:hidden}
+.cards{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(130px,1fr))}
+.card{background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:12px}
+.card b{display:block;font-size:22px}
+.card span{color:var(--mute);font-size:12px}
+.badge{display:inline-block;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:700;text-transform:uppercase;color:#0d1117}
+.row{display:flex;align-items:center;gap:8px;margin:6px 0}
+.row .lbl{width:70px;color:var(--mute);font-size:12px}
+.row .bar{flex:1;background:var(--panel2);border-radius:4px;height:10px;overflow:hidden}
+.row .bar i{display:block;height:100%}
+.row .val{width:48px;text-align:right;font-variant-numeric:tabular-nums}
+table{width:100%;border-collapse:collapse;font-size:13px}
+th,td{padding:6px 8px;text-align:left;border-bottom:1px solid var(--line);white-space:nowrap}
+th{color:var(--mute);cursor:pointer;user-select:none}
+.scroll{overflow-x:auto}
+.tools{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px}
+button,input{background:var(--panel2);color:var(--text);border:1px solid var(--line);border-radius:6px;padding:6px 10px;font:inherit}
+button.on{border-color:var(--accent);color:var(--accent)}
+input{flex:1;min-width:160px}
+.finding{border:1px solid var(--line);border-left-width:4px;border-radius:6px;padding:10px 12px;margin-bottom:8px;background:var(--panel2)}
+.finding p{margin:0;color:var(--mute)}
+details summary{cursor:pointer;color:var(--accent);margin-top:6px}
+pre{margin:6px 0 0;white-space:pre-wrap;word-break:break-all;font-size:12px;color:var(--mute)}
+.empty{color:var(--mute);padding:12px}
+</style>
+</head>
+<body>
+<header>
+  <div id="gauge"></div>
+  <div>
+    <h1>LOG-SENTINEL</h1>
+    <div class="sub" id="meta"></div>
+    <div style="margin-top:8px"><span id="verdict" class="badge"></span></div>
+  </div>
+</header>
+<main id="app"></main>
+<script>
+(function () {
+  "use strict";
+  var DATA = /*__LOG_SENTINEL_DATA__*/null;
+  var SEV = ["critical", "high", "medium", "low", "info"];
+  var COLOR = {critical: "#ff4d6d", high: "#ff8c42", medium: "#f4c542", low: "#4cc9f0", info: "#8b949e"};
+
+  function el(tag, cls, text) {
+    var e = document.createElement(tag);
+    if (cls) { e.className = cls; }
+    if (text !== undefined && text !== null) { e.textContent = String(text); }
+    return e;
+  }
+  function svg(tag, attrs) {
+    var e = document.createElementNS("http://www.w3.org/2000/svg", tag);
+    Object.keys(attrs).forEach(function (k) { e.setAttribute(k, attrs[k]); });
+    return e;
+  }
+  function panel(title) {
+    var p = el("section", "panel");
+    p.appendChild(el("h2", null, title));
+    return p;
+  }
+  function scoreColor(s) {
+    return s >= 85 ? COLOR.critical : s >= 60 ? COLOR.high : s >= 25 ? COLOR.medium : s > 0 ? COLOR.low : "#3fb950";
+  }
+  function fmt(iso) { return iso ? String(iso).replace("T", " ").replace("Z", " UTC") : "n/a"; }
+
+  if (!DATA) {
+    document.getElementById("app").appendChild(el("div", "empty",
+      "No report data injected. Generate this page with: python3 log_sentinel.py <logs> --html -o report.html"));
+    return;
+  }
+
+  function gauge(score) {
+    var s = svg("svg", {viewBox: "0 0 120 120", width: "130", height: "130"});
+    var c = 2 * Math.PI * 50;
+    s.appendChild(svg("circle", {cx: 60, cy: 60, r: 50, fill: "none", stroke: "#30363d", "stroke-width": 10}));
+    s.appendChild(svg("circle", {cx: 60, cy: 60, r: 50, fill: "none", stroke: scoreColor(score), "stroke-width": 10,
+      "stroke-linecap": "round", "stroke-dasharray": (c * score / 100) + " " + c, transform: "rotate(-90 60 60)"}));
+    var t = svg("text", {x: 60, y: 68, "text-anchor": "middle", fill: "#e6edf3", "font-size": 28, "font-weight": 700});
+    t.textContent = String(score);
+    s.appendChild(t);
+    return s;
+  }
+
+  function bars(title, rows) {
+    var p = panel(title);
+    var max = 1;
+    rows.forEach(function (r) { if (r[1] > max) { max = r[1]; } });
+    rows.forEach(function (r) {
+      var row = el("div", "row");
+      row.appendChild(el("span", "lbl", r[0]));
+      var bar = el("div", "bar");
+      var fill = el("i");
+      fill.style.width = (r[1] / max * 100) + "%";
+      fill.style.background = r[2];
+      bar.appendChild(fill);
+      row.appendChild(bar);
+      row.appendChild(el("span", "val", r[1]));
+      p.appendChild(row);
+    });
+    if (!rows.length) { p.appendChild(el("div", "empty", "No data.")); }
+    return p;
+  }
+
+  function timeline(tl) {
+    var p = panel("Timeline (" + tl.length + " buckets)");
+    if (!tl.length) { p.appendChild(el("div", "empty", "No timestamps found.")); return p; }
+    var W = 800, H = 120, max = 1;
+    tl.forEach(function (b) { if (b.events > max) { max = b.events; } });
+    var s = svg("svg", {viewBox: "0 0 " + W + " " + H, width: "100%", preserveAspectRatio: "none"});
+    s.style.height = "140px";
+    var bw = W / tl.length;
+    tl.forEach(function (b, i) {
+      var h = Math.round(b.events / max * H), hs = Math.round(b.suspicious / max * H);
+      var r = svg("rect", {x: i * bw + 1, y: H - h, width: Math.max(1, bw - 2), height: h, fill: "#58a6ff", opacity: "0.55"});
+      var t = svg("title", {});
+      t.textContent = fmt(b.t) + " | events " + b.events + " | suspicious " + b.suspicious;
+      r.appendChild(t);
+      s.appendChild(r);
+      if (hs > 0) {
+        s.appendChild(svg("rect", {x: i * bw + 1, y: H - hs, width: Math.max(1, bw - 2), height: hs, fill: "#ff4d6d"}));
+      }
+    });
+    p.appendChild(s);
+    p.appendChild(el("div", "sub", fmt(tl[0].t) + "  ->  " + fmt(tl[tl.length - 1].t) + "  (red = suspicious)"));
+    return p;
+  }
+
+  function ipTable(rows) {
+    var p = panel("Top offenders");
+    if (!rows.length) { p.appendChild(el("div", "empty", "No activity.")); return p; }
+    var cols = [["ip", "IP"], ["requests", "Requests"], ["errors_4xx", "4xx"], ["errors_5xx", "5xx"],
+                ["auth_failures", "Auth fails"], ["score", "Score"], ["rules", "Rules"]];
+    var key = "score", asc = false;
+    var wrap = el("div", "scroll"), table = el("table");
+    wrap.appendChild(table);
+    p.appendChild(wrap);
+    function cmp(a, b) {
+      var x = a[key], y = b[key];
+      if (Array.isArray(x)) { x = x.join(","); y = y.join(","); }
+      if (x < y) { return asc ? -1 : 1; }
+      if (x > y) { return asc ? 1 : -1; }
+      return 0;
+    }
+    function draw() {
+      table.textContent = "";
+      var head = el("tr");
+      cols.forEach(function (c) {
+        var th = el("th", null, c[1] + (c[0] === key ? (asc ? " ^" : " v") : ""));
+        th.addEventListener("click", function () {
+          if (key === c[0]) { asc = !asc; } else { key = c[0]; asc = false; }
+          draw();
+        });
+        head.appendChild(th);
+      });
+      table.appendChild(head);
+      rows.slice().sort(cmp).forEach(function (r) {
+        var tr = el("tr");
+        cols.forEach(function (c) {
+          var v = r[c[0]];
+          tr.appendChild(el("td", null, Array.isArray(v) ? (v.join(", ") || "-") : v));
+        });
+        table.appendChild(tr);
+      });
+    }
+    draw();
+    return p;
+  }
+
+  function findings(list) {
+    var p = panel("Findings (" + list.length + ")");
+    var active = {}, query = "";
+    SEV.forEach(function (s) { active[s] = true; });
+    var tools = el("div", "tools"), box = el("div");
+    SEV.forEach(function (s) {
+      var b = el("button", "on", s);
+      b.addEventListener("click", function () { active[s] = !active[s]; b.className = active[s] ? "on" : ""; draw(); });
+      tools.appendChild(b);
+    });
+    var input = el("input");
+    input.type = "search";
+    input.placeholder = "filter by IP, rule or text";
+    input.addEventListener("input", function () { query = input.value.toLowerCase(); draw(); });
+    tools.appendChild(input);
+    function draw() {
+      box.textContent = "";
+      var shown = 0;
+      list.forEach(function (f) {
+        if (!active[f.severity]) { return; }
+        var hay = (f.ip + " " + f.rule + " " + f.title + " " + f.detail).toLowerCase();
+        if (query && hay.indexOf(query) === -1) { return; }
+        shown++;
+        var d = el("div", "finding");
+        d.style.borderLeftColor = COLOR[f.severity] || COLOR.info;
+        var h = el("h3");
+        var b = el("span", "badge", f.severity);
+        b.style.background = COLOR[f.severity] || COLOR.info;
+        h.appendChild(b);
+        h.appendChild(document.createTextNode("  " + f.title + "  -  " + f.ip + "  (x" + f.count + ")"));
+        d.appendChild(h);
+        d.appendChild(el("p", null, f.detail));
+        d.appendChild(el("p", "sub", fmt(f.first_seen) + " -> " + fmt(f.last_seen) + " | rule: " + f.rule));
+        if (f.evidence && f.evidence.length) {
+          var det = el("details");
+          det.appendChild(el("summary", null, "evidence (" + f.evidence.length + ")"));
+          det.appendChild(el("pre", null, f.evidence.join("\n")));
+          d.appendChild(det);
+        }
+        box.appendChild(d);
+      });
+      if (!shown) {
+        box.appendChild(el("div", "empty", list.length ? "No findings match the filter." : "No findings. Traffic looks clean."));
+      }
+    }
+    p.appendChild(tools);
+    p.appendChild(box);
+    draw();
+    return p;
+  }
+
+  var app = document.getElementById("app");
+  document.getElementById("gauge").appendChild(gauge(DATA.risk_score));
+  var vb = document.getElementById("verdict");
+  vb.textContent = DATA.verdict;
+  vb.style.background = scoreColor(DATA.risk_score);
+  document.getElementById("meta").textContent =
+    "v" + DATA.version + " | generated " + fmt(DATA.generated_at) + " | " + DATA.sources.length + " source file(s)";
+
+  var cards = el("div", "cards");
+  [["Lines", DATA.total_lines], ["Parsed", DATA.parsed_lines], ["Skipped", DATA.skipped_lines],
+   ["HTTP", DATA.http_entries], ["Auth", DATA.auth_entries], ["Findings", DATA.findings.length]].forEach(function (c) {
+    var card = el("div", "card");
+    card.appendChild(el("b", null, c[1]));
+    card.appendChild(el("span", null, c[0]));
+    cards.appendChild(card);
+  });
+  app.appendChild(cards);
+
+  var grid = el("div", "grid");
+  grid.appendChild(bars("Severity", SEV.map(function (s) { return [s, DATA.severity_counts[s] || 0, COLOR[s]]; })));
+  grid.appendChild(bars("HTTP status classes", Object.keys(DATA.status_counts).map(function (k) {
+    var c = k === "2xx" ? "#3fb950" : k === "3xx" ? "#58a6ff" : k === "4xx" ? "#f4c542" : k === "5xx" ? "#ff4d6d" : "#8b949e";
+    return [k, DATA.status_counts[k], c];
+  })));
+  app.appendChild(grid);
+  app.appendChild(timeline(DATA.timeline));
+  app.appendChild(ipTable(DATA.top_ips));
+  app.appendChild(findings(DATA.findings));
+})();
+</script>
+</body>
+</html>
