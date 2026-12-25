@@ -1,0 +1,46 @@
+# Move this file to .github/workflows/ci.yml to activate CI on GitHub.
+# Pushing workflow files requires a token with the `workflow` scope.
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Compile Python scripts
+        run: |
+          python3 -m py_compile skills/devsecops-guard/scripts/guard.py \
+            skills/devsecops-guard/scripts/vendor/secret-shield/shield.py \
+            skills/devsecops-guard/scripts/vendor/log-sentinel/log_sentinel.py
+
+      - name: Run unit tests
+        run: python3 -m unittest discover -s tests -v
+
+      - name: Self-audit working tree with gate
+        run: python3 skills/devsecops-guard/scripts/guard.py --repo . --out-dir "$RUNNER_TEMP/self-guard"
+
+      - name: Smoke-test log analysis and SARIF emission
+        run: |
+          python3 skills/devsecops-guard/scripts/guard.py \
+            --repo . \
+            --logs skills/devsecops-guard/scripts/vendor/log-sentinel/samples \
+            --fail-on none \
+            --out-dir "$RUNNER_TEMP/smoke-guard"
+
+      - name: Upload SARIF and evidence artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ci-guard-evidence
+          path: ${{ runner.temp }}/*-guard/
+          if-no-files-found: warn
+          retention-days: 7
