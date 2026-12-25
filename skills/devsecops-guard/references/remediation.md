@@ -16,9 +16,9 @@ Reference for fixing `devsecops-guard` findings without leaking raw secrets into
 | `SEC-008` | Hardcoded JWT | MEDIUM | Decode header/payload only to identify issuer (`alg`/`iss`) — never execute or exfiltrate tokens. Use short-lived tokens from env or auth flow. |
 | `SEC-009` | Payment gateway secret (Midtrans / Stripe / DOKU) | HIGH | Rotate server/webhook key in payment dashboard; keep only public client key in frontend code. |
 | `SEC-010` | Slack / Discord webhook URL | HIGH | Delete and recreate webhook in workspace/server settings; store new URL in `SLACK_WEBHOOK_URL` secret. |
-| `SEC-ENT` | High-entropy assignment | HIGH | Inspect context at `file:line` without pasting value. Distinguish random secret from base64 cert/public test vector. Replace or baseline. |
+| `SEC-ENT` | High-Entropy assignment | HIGH | Inspect context at `file:line` without pasting value. Distinguish random secret from base64 cert/public test vector. Replace or baseline. |
 
-Upstream note: Secret Shield's `is_false_positive` filter discards strings containing placeholder hints (e.g. `password`, `secret`, `example`, `dummy`). A literal DB password containing words like `password` may evade `SEC-007` — advise the user that regex scanning complements, but never replaces, `.env` hygiene and secret management.
+Upstream note: Secret Shield's `is_false_positive` filter discards matches containing placeholder hints (`example`, `sample`, `dummy`, `placeholder`, `your_token`, `your_api_key`, `your_secret`, `changeme`, `replace_me`, `xxxxxxxx`) anywhere in the full matched token. Because this check also runs on the whole database URI, a staging/real DSN with hostname `db.example.com` (or a password containing `sample`) can be skipped by `SEC-007`. When reviewing `.env*` files with connection strings, double-check DSNs manually rather than assuming a clean scan proves no embedded credentials exist.
 
 ## Safe code replacement patterns
 
